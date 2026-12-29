@@ -1,5 +1,7 @@
-import argparse, json, sys
-from pathlib import Path
+
+import argparse
+import sys
+
 from core.scope import normalize_target, validate_scope, ScopeError, host_of
 from core.report import save_report
 from modules.dns_audit import audit_dns
@@ -16,37 +18,74 @@ BANNER = r"""
                          by Black-tr3
                     github.com/Black-tr3
 """
-def load_scope():
-    path = Path("config/scope.json")
-    if not path.exists():
-        raise ScopeError("Missing config/scope.json. Copy scope.example.json to scope.json and add authorized hosts.")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data.get("allowed_targets", [])
+
 
 def main():
     print(BANNER)
-    parser = argparse.ArgumentParser(description="Authorized, non-destructive security assessment toolkit")
-    parser.add_argument("-t", "--target", help="Target URL or hostname")
-    parser.add_argument("--nmap", action="store_true", help="Run optional conservative Nmap service discovery")
-    parser.add_argument("--out", default="reports", help="Report output directory")
+
+    parser = argparse.ArgumentParser(
+        description="Authorized, non-destructive security assessment toolkit"
+    )
+
+    parser.add_argument("-t", "--target", help="Authorized target URL or hostname")
+    parser.add_argument(
+        "--nmap",
+        action="store_true",
+        help="Run optional conservative Nmap service discovery"
+    )
+    parser.add_argument(
+        "--out",
+        default="reports",
+        help="Report output directory"
+    )
+
     args = parser.parse_args()
-    target_in = args.target or input("Target URL/domain (authorized only): ").strip()
+
+    target_in = args.target or input(
+        "Target URL/domain (authorized only): "
+    ).strip()
+
     try:
         target = normalize_target(target_in)
-        allowed = load_scope()
-        validate_scope(target, allowed)
-    except (ScopeError, json.JSONDecodeError) as exc:
-        print(f"[!] Scope/config error: {exc}")
+    except ScopeError as exc:
+        print(f"[!] Invalid target: {exc}")
         sys.exit(2)
+
     host = host_of(target)
-    print(f"[*] In-scope target: {target}")
+
+    # External scanning requires explicit authorization.
+    # No scope.json file is loaded or required here.
+    print(f"[*] Target selected: {target}")
+    print("[!] Confirm that you own this target or have written permission to assess it.")
+
+    confirmation = input("Do you have authorization? (yes/no): ").strip().lower()
+
+    if confirmation not in ("yes", "y"):
+        print("[!] Assessment cancelled.")
+        sys.exit(2)
+
     results = []
-    results.extend(audit_dns(host))
-    results.extend(audit_web(target))
-    results.extend(inspect_tls(target))
-    results.extend(run_nmap(host, enabled=args.nmap))
-    json_path, html_path = save_report(target, results, args.out)
+
+    try:
+        results.extend(audit_dns(host))
+        results.extend(audit_web(target))
+        results.extend(inspect_tls(target))
+        results.extend(run_nmap(host, enabled=args.nmap))
+
+        json_path, html_path = save_report(target, results, args.out)
+
+    except KeyboardInterrupt:
+        print("\n[!] Assessment interrupted.")
+        sys.exit(130)
+    except Exception as exc:
+        print(f"[!] Assessment error: {exc}")
+        sys.exit(1)
+
     print(f"[+] Completed. Findings: {len(results)}")
     print(f"[+] JSON report: {json_path}")
     print(f"[+] HTML report: {html_path}")
-    print("[!] Review and manually validate every finding; this tool does not prove exploitability.")
+    print("[!] Manually validate every finding.")
+
+
+if __name__ == "__main__":
+    main()
