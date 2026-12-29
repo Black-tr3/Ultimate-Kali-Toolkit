@@ -1,0 +1,8 @@
+{
+  "allowed_targets": [
+    "example.com",
+    "127.0.0.1",
+    "localhost"
+  ],
+  "comment": "Replace these examples with domains/IPs you own or have written permission to test."
+}
